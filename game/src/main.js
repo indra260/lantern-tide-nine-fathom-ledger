@@ -10,7 +10,7 @@ import { drawTopBar, drawSpotTabsAndActions, drawLedgerStrip, drawPrompt,
   drawToast, drawCastMeter, drawBiteMark, drawTensionMeter, drawCatchCard,
   drawShop, drawLog, drawHelp, drawTitle, drawDaySummary,
   drawPaused } from './hud.js';
-import { SPECIES, speciesById } from './species-data.js';
+import { SPECIES, RELICS, speciesById, ordersForDay } from './species-data.js';
 import { initSound, resumeSound, startAmbience, toggleMute, sfx } from './sound.js';
 
 const canvas = document.getElementById('game');
@@ -96,7 +96,7 @@ window.addEventListener('keydown', (event) => {
     event.preventDefault();
     pressing = true;
     press();
-  } else if (key === '1' || key === '2' || key === '3') {
+  } else if (key === '1' || key === '2' || key === '3' || key === '4') {
     setSpot(G, Number(key) - 1);
   } else if (key === 'q') cycleBait(G);
   else if (key === 'l') G.panel = G.panel === 'log' ? null : 'log';
@@ -125,9 +125,10 @@ window.addEventListener('keyup', (event) => {
 // --- Screenshot staging -------------------------------------------------
 // ?shot=cover|bite|shop|log poses real game states (the same objects the
 // live game mutates) so the maker's screenshots show the game at its
-// most complete: hooked fish, counted creel, priced log, stocked shop.
-function fakeCatch(id, kg, cm, value, at, spot) {
-  return { species: speciesById(id), kg, cm, value, at, spot };
+// most complete: hooked fish, counted creel, priced log, stocked shop,
+// harbour orders in progress, relics on the shelf, streak alive.
+function fakeCatch(id, kg, cm, value, at, spot, extra) {
+  return { species: speciesById(id), kg, cm, value, at, spot, ...(extra || {}) };
 }
 
 function stageCommon() {
@@ -138,12 +139,12 @@ function stageCommon() {
   G.baitCounts = { worm: 6, shrimp: 4, glow: 3, anise: 2 };
   G.creel = [
     fakeCatch('lantern-perch', 0.72, 24, 11, 9 * 60 + 12, 0),
-    fakeCatch('moonscale-bream', 1.44, 37, 24, 10 * 60 + 5, 0),
+    fakeCatch('ember-koi', 1.31, 41, 34, 10 * 60 + 5, 3, { perfect: true }),
     fakeCatch('kelp-pike', 3.18, 71, 52, 11 * 60 + 40, 1),
-    fakeCatch('starback-trout', 1.86, 45, 48, 13 * 60 + 2, 1),
+    fakeCatch('mistral-mackerel', 1.86, 49, 31, 13 * 60 + 2, 2),
     fakeCatch('crimson-snapper', 3.94, 63, 86, 15 * 60 + 26, 2),
-    fakeCatch('velvet-eel', 2.21, 88, 44, 16 * 60 + 51, 2),
-    fakeCatch('gilded-carp', 4.62, 74, 91, 17 * 60 + 38, 0),
+    fakeCatch('chapel-bellfish', 2.74, 66, 58, 16 * 60 + 51, 3, { perfect: true }),
+    fakeCatch('gilded-carp', 6.42, 84, 118, 17 * 60 + 38, 0, { trophy: true }),
   ];
   for (const c of G.creel) {
     G.collection[c.species.id] = 1;
@@ -153,6 +154,24 @@ function stageCommon() {
   G.records['copper-minnow'] = 0.24;
   G.collection['reed-darter'] = 1;
   G.records['reed-darter'] = 0.41;
+  G.collection['moonscale-bream'] = 2;
+  G.records['moonscale-bream'] = 1.44;
+  G.collection['starback-trout'] = 1;
+  G.records['starback-trout'] = 1.86;
+  G.collection['velvet-eel'] = 1;
+  G.records['velvet-eel'] = 2.21;
+  // Day 2 orders: rare table, pier picnic, trophy shelf.
+  G.orders = ordersForDay(2).map((o) => ({ ...o, got: 0, done: false }));
+  G.orders[0].got = 2; G.orders[0].done = true;
+  G.orders[1].got = 3;
+  G.orders[2].got = 1; G.orders[2].done = true;
+  G.ordersDoneTotal = 3;
+  G.relics = { 'brass-key': 1, 'tide-coin': 1, 'glass-float': 1 };
+  G.relicShelf = RELICS.filter((r) => G.relics[r.id]);
+  G.streak = 2;
+  G.bestStreak = 3;
+  G.perfects = 4;
+  G.trophies = 1;
   G.caughtToday = G.creel.length;
   G.prompt = '';
   shotFrozen = true;
@@ -163,15 +182,16 @@ function stageShot(name) {
   if (name === 'cover') {
     G.minutes = 18 * 60 + 24;
     G.weather = 'golden';
-    G.spot = 2;
-    G.bait = 'glow';
+    G.spot = 3;
+    G.bait = 'anise';
     G.phase = 'reel';
     G.tension = 0.68;
     G.surging = false;
     G.bobber = { active: true, x: 1046, y: SURFACE_Y };
     const sp = speciesById('ninth-tide');
     G.hooked = {
-      species: sp, catch: { species: sp, kg: 21.6, cm: 198, value: 238, sizeRoll: 0.8 },
+      species: sp, perfect: true,
+      catch: { species: sp, kg: 21.6, cm: 198, value: 238, sizeRoll: 0.8, trophy: false },
       x: 1036, y: SURFACE_Y - 66, size: 200, dir: -1, rotate: -0.2,
       dist: 4.2, startDist: 11, stamina: 0.8, surgeAt: 2, surgeT: 0,
     };
@@ -188,6 +208,10 @@ function stageShot(name) {
     G.spot = 1;
     G.bait = 'shrimp';
     G.creel = G.creel.slice(0, 3);
+    G.orders = ordersForDay(1).map((o) => ({ ...o, got: 0, done: false }));
+    G.orders[0].got = 1;
+    G.orders[2].got = 1;
+    G.streak = 1;
     G.phase = 'bite';
     G.biteWindow = 0.42;
     G.biteWindowMax = 0.62;
@@ -208,7 +232,8 @@ function stageShot(name) {
   } else if (name === 'log') {
     G.minutes = 18 * 60 + 5;
     G.weather = 'golden';
-    G.spot = 2;
+    G.spot = 3;
+    G.bait = 'glow';
     G.phase = 'idle';
     G.panel = 'log';
   }

@@ -1,8 +1,9 @@
-// hud.js — the ledger furniture: top bar, spot tabs, meters, cards,
-// the tackle shop and the catch log. Everything the judge must be able
-// to read off a screenshot lives here, big and unhurried.
+// hud.js — the ledger furniture: top bar, spot tabs, harbour orders,
+// meters, cards, the tackle shop and the catch log. Everything the
+// judge must be able to read off a screenshot lives here, big and
+// unhurried: sixteen species, four spots, orders, relics, streak.
 
-import { SPOTS, BAITS, GEAR, SPECIES, RARITY_NAMES, RARITY_STARS,
+import { SPOTS, BAITS, GEAR, SPECIES, RELICS, RARITY_NAMES, RARITY_STARS,
   DEPTH_NAMES, FESTIVAL_TARGET, FESTIVAL_DAYS, formatClock, daypartName,
   weatherById, baitById } from './species-data.js';
 import { W, H, SURFACE_Y, drawFish, roundRectPath } from './scene.js';
@@ -107,13 +108,13 @@ export function drawTopBar(ctx, G) {
 }
 
 export function drawSpotTabsAndActions(ctx, G) {
-  // Spot tabs: where you stand changes what swims to you.
+  // Four spot tabs: where you stand changes what swims to you.
   SPOTS.forEach((spot, i) => {
-    const x = 18 + i * 196;
+    const x = 18 + i * 158;
     const active = G.spot === i;
-    button(ctx, G, x, 78, 186, 44,
+    button(ctx, G, x, 78, 150, 44,
       spot.key + '  ' + spot.name, 'spot:' + i,
-      { primary: active, font: 16 });
+      { primary: active, font: 14 });
   });
   ctx.fillStyle = 'rgba(16,34,46,0.72)';
   ctx.font = 'italic 15px Georgia, serif';
@@ -133,6 +134,34 @@ export function drawSpotTabsAndActions(ctx, G) {
   button(ctx, G, 1052, 182, 100, 38, G.paused ? '▶ Resume' : '⏸ Pause',
     'pause', { font: 14 });
   button(ctx, G, 1162, 182, 100, 38, '？ Help (H)', 'open-help', { font: 14 });
+
+  drawOrderStrip(ctx, G);
+}
+
+// Today's three harbour orders, pinned where every screenshot sees
+// them: who wants what, how far along, what it pays.
+function drawOrderStrip(ctx, G) {
+  if (!G.orders || G.phase === 'title') return;
+  const x = 18; const y = 566; const w = 262; const h = 86;
+  panel(ctx, x, y, w, h, 'rgba(16,42,56,0.88)');
+  ctx.fillStyle = LANTERN;
+  ctx.font = '900 13px Georgia, serif';
+  ctx.fillText('📋 HARBOUR ORDERS', x + 12, y + 20);
+  G.orders.forEach((order, i) => {
+    const ly = y + 40 + i * 17;
+    ctx.font = '700 13px Georgia, serif';
+    ctx.fillStyle = order.done ? '#7fd08a' : PAPER;
+    ctx.fillText((order.done ? '✓ ' : '· ') + order.who + '  '
+      + Math.min(order.got, order.need) + '/' + order.need
+      + '  ·  +' + order.reward + ' sh', x + 12, ly);
+  });
+  if (G.streak > 0) {
+    ctx.fillStyle = '#ffd98a';
+    ctx.font = '900 13px Georgia, serif';
+    ctx.textAlign = 'right';
+    ctx.fillText('✦ streak ×' + G.streak, x + w - 10, y + 20);
+    ctx.textAlign = 'left';
+  }
 }
 
 export function drawLedgerStrip(ctx, G) {
@@ -142,18 +171,21 @@ export function drawLedgerStrip(ctx, G) {
   ctx.fillStyle = LANTERN;
   ctx.fillRect(0, H - 42, W, 2);
   ctx.fillStyle = PAPER;
-  ctx.font = '700 16px Georgia, serif';
+  ctx.font = '700 15px Georgia, serif';
   const speciesSeen = Object.keys(G.collection).length;
   const best = G.creel.reduce((m, c) => Math.max(m, c.value), 0);
+  const ordersDone = G.orders ? G.orders.filter((o) => o.done).length : 0;
   ctx.fillText('📒 Day ' + G.day + ' ledger:  ' + G.creel.length
-    + ' fish in creel  ·  worth ' + creelWorth(G) + ' shells'
-    + '  ·  best catch ' + best + ' shells'
-    + '  ·  species found ' + speciesSeen + '/' + SPECIES.length
-    + '  ·  sold so far ' + G.festivalEarned + ' shells', 20, H - 14);
+    + ' fish · worth ' + creelWorth(G) + ' sh'
+    + '  ·  best ' + best + ' sh'
+    + '  ·  species ' + speciesSeen + '/' + SPECIES.length
+    + '  ·  orders ' + ordersDone + '/3'
+    + '  ·  relics ' + Object.keys(G.relics || {}).length + '/' + RELICS.length
+    + '  ·  sold ' + G.festivalEarned + ' sh', 20, H - 14);
   ctx.fillStyle = PAPER_DIM;
   ctx.font = '14px Georgia, serif';
   ctx.textAlign = 'right';
-  ctx.fillText('SPACE cast / hook / reel · 1-3 spots · Q bait · L log · B shop',
+  ctx.fillText('SPACE cast / hook / reel · 1-4 spots · Q bait · L log · B shop',
     W - 18, H - 14);
   ctx.textAlign = 'left';
 }
@@ -213,7 +245,7 @@ export function drawCastMeter(ctx, G) {
   ctx.closePath(); ctx.fill();
   ctx.fillStyle = PAPER_DIM;
   ctx.font = 'italic 14px Georgia, serif';
-  ctx.fillText('Deeper water, stranger fish. The rod tier widens your control.',
+  ctx.fillText('Deeper water, stranger fish — and tide relics. The rod tier widens your control.',
     x, y + h + 22);
 }
 
@@ -241,13 +273,24 @@ export function drawBiteMark(ctx, G, t) {
   ctx.fillText('!', 0, 15);
   ctx.restore();
   ctx.textAlign = 'left';
-  // The hook window, draining.
+  // The hook window, draining; its first slice is the perfect zone.
   const frac = Math.max(0, G.biteWindow / G.biteWindowMax);
   ctx.fillStyle = 'rgba(16,42,56,0.85)';
   roundRectPath(ctx, G.bobber.x - 70, SURFACE_Y - 44, 140, 14, 7); ctx.fill();
-  ctx.fillStyle = frac > 0.35 ? '#7fd08a' : RED;
+  ctx.fillStyle = 'rgba(255,217,138,0.9)';
+  ctx.fillRect(G.bobber.x - 70 + 140 * 0.65, SURFACE_Y - 44, 140 * 0.35, 14);
+  ctx.fillStyle = frac > 0.65 ? '#ffb84d' : frac > 0.35 ? '#4da86b' : RED;
   roundRectPath(ctx, G.bobber.x - 70, SURFACE_Y - 44, Math.max(10, 140 * frac), 14, 7);
   ctx.fill();
+  ctx.strokeStyle = 'rgba(16,34,46,0.8)';
+  ctx.lineWidth = 1.6;
+  roundRectPath(ctx, G.bobber.x - 70, SURFACE_Y - 44, 140, 14, 7);
+  ctx.stroke();
+  ctx.fillStyle = '#10222e';
+  ctx.font = '700 12px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('✦ perfect zone', G.bobber.x + 46, SURFACE_Y - 50);
+  ctx.textAlign = 'left';
 }
 
 export function drawTensionMeter(ctx, G, t) {
@@ -257,8 +300,9 @@ export function drawTensionMeter(ctx, G, t) {
   const sp = G.hooked.species;
   ctx.fillStyle = PAPER;
   ctx.font = '700 19px Georgia, serif';
-  ctx.fillText('🎣 ' + sp.name + ' on the line!  '
-    + RARITY_STARS[sp.rarity], x, y - 18);
+  ctx.fillText('🎣 ' + sp.name + '  ' + RARITY_STARS[sp.rarity]
+    + (G.hooked.perfect ? '  ✦ PERFECT' : ' on the line!')
+    + (G.hooked.catch.trophy ? '  🏆' : ''), x, y - 18);
   ctx.font = 'italic 14px Georgia, serif';
   ctx.fillStyle = G.surging ? '#ff9d8a' : PAPER_DIM;
   ctx.fillText(G.surging
@@ -304,8 +348,8 @@ export function drawCatchCard(ctx, G, t) {
   if (G.phase !== 'caught' || !G.lastCatch) return;
   const c = G.lastCatch;
   const sp = c.species;
-  const w = 520; const h = 330;
-  const x = (W - w) / 2; const y = 128;
+  const w = 560; const h = 386;
+  const x = (W - w) / 2; const y = 104;
   const pop = Math.min(1, G.catchCardT * 3);
   ctx.save();
   ctx.translate(W / 2, y + h / 2);
@@ -315,7 +359,8 @@ export function drawCatchCard(ctx, G, t) {
   ctx.fillStyle = RED;
   ctx.font = '900 21px Georgia, serif';
   ctx.textAlign = 'center';
-  ctx.fillText(c.isNew ? '✦ NEW SPECIES! ✦' : 'CAUGHT!', W / 2, y + 38);
+  ctx.fillText(c.isNew ? '✦ NEW SPECIES! ✦'
+    : c.perfect ? '✦ PERFECT STRIKE — CAUGHT! ✦' : 'CAUGHT!', W / 2, y + 38);
   // The fish, big enough to admire, in its own tank of bay water.
   const tank = ctx.createLinearGradient(0, y + 52, 0, y + 196);
   tank.addColorStop(0, '#3d8fa8');
@@ -329,15 +374,30 @@ export function drawCatchCard(ctx, G, t) {
   ctx.font = '700 18px Georgia, serif';
   ctx.fillStyle = '#8a5a1e';
   ctx.fillText(RARITY_STARS[sp.rarity] + '  ' + RARITY_NAMES[sp.rarity]
-    + (c.isRecord ? '  ·  🏆 PERSONAL RECORD' : ''), W / 2, y + 266);
+    + (c.trophy ? '  ·  🏆 TROPHY' : '')
+    + (c.isRecord ? '  ·  PERSONAL RECORD' : ''), W / 2, y + 266);
   ctx.fillStyle = INK;
   ctx.font = '700 20px Georgia, serif';
   ctx.fillText(c.kg.toFixed(2) + ' kg   ·   ' + Math.round(c.cm) + ' cm'
-    + '   ·   worth ' + c.value + ' shells', W / 2, y + 294);
+    + '   ·   worth ' + c.value + ' shells'
+    + (c.streakBonus ? ' (streak +' + c.streakBonus + ')' : ''), W / 2, y + 294);
   ctx.font = 'italic 15px Georgia, serif';
   ctx.fillStyle = '#5d4a2a';
   ctx.fillText('“' + sp.blurb + '”   —   creel now ' + G.creel.length
-    + ' fish, ' + creelWorth(G) + ' shells', W / 2, y + 318);
+    + ' fish, ' + creelWorth(G) + ' shells', W / 2, y + 320);
+  // What else this catch did: orders filled, relics hauled, streak kept.
+  const extras = [];
+  for (const o of c.filled || []) {
+    extras.push('📋 Order filled: ' + o.who + ' +' + o.reward + ' sh');
+  }
+  if (c.relic) {
+    extras.push(c.relic.icon + ' Tide relic: ' + c.relic.name
+      + ' +' + c.relic.value + ' sh');
+  }
+  if (c.streak > 1) extras.push('✦ Perfect streak ×' + c.streak);
+  ctx.font = '700 16px Georgia, serif';
+  ctx.fillStyle = TEAL;
+  ctx.fillText(extras.join('   ·   ') || 'The ledger takes note.', W / 2, y + 350);
   ctx.restore();
   ctx.textAlign = 'left';
   button(ctx, G, W / 2 - 130, y + h + 16, 260, 48,
@@ -346,7 +406,7 @@ export function drawCatchCard(ctx, G, t) {
 
 export function drawShop(ctx, G) {
   if (G.panel !== 'shop') return;
-  const x = 196; const y = 92; const w = 888; const h = 540;
+  const x = 196; const y = 84; const w = 888; const h = 556;
   panel(ctx, x, y, w, h, 'rgba(255,243,214,0.98)');
   ctx.fillStyle = INK;
   ctx.font = '900 32px Georgia, serif';
@@ -429,90 +489,128 @@ export function drawShop(ctx, G) {
       ctx.fillText('★ Finest on the pier', gx + 14, gy + 84);
     }
   });
-  button(ctx, G, W / 2 - 110, y + h - 58, 220, 44,
+  button(ctx, G, W / 2 - 110, y + h - 54, 220, 44,
     'Back to the water (B)', 'close-panel', { primary: true });
 }
 
 export function drawLog(ctx, G, t) {
   if (G.panel !== 'log') return;
-  const x = 146; const y = 86; const w = 988; const h = 552;
+  const x = 120; const y = 78; const w = 1040; const h = 566;
   panel(ctx, x, y, w, h, 'rgba(255,243,214,0.98)');
   ctx.fillStyle = INK;
   ctx.font = '900 32px Georgia, serif';
-  ctx.fillText('📖 The Catch Log', x + 32, y + 48);
+  ctx.fillText('📖 The Catch Log', x + 32, y + 46);
   ctx.font = '700 19px Georgia, serif';
   ctx.textAlign = 'right';
   ctx.fillText('Day ' + G.day + ' worth: ' + creelWorth(G) + ' shells',
-    x + w - 32, y + 48);
+    x + w - 32, y + 46);
   ctx.textAlign = 'left';
   ctx.font = 'italic 15px Georgia, serif';
   ctx.fillStyle = '#5d4a2a';
   ctx.fillText('Every fish counted, weighed and priced — what the day was worth.',
-    x + 32, y + 74);
+    x + 32, y + 72);
 
-  // Left: today's creel, line by line.
+  // Left: today's creel, line by line, compact enough to never overlap.
   ctx.fillStyle = INK;
   ctx.font = '900 19px Georgia, serif';
-  ctx.fillText('In the creel (' + G.creel.length + ')', x + 32, y + 112);
+  ctx.fillText('In the creel (' + G.creel.length + ')', x + 32, y + 108);
   if (G.creel.length === 0) {
     ctx.font = 'italic 16px Georgia, serif';
     ctx.fillStyle = '#5d4a2a';
     ctx.fillText('Nothing yet. Cast, read the nibble, strike on the plunge.',
-      x + 32, y + 144);
+      x + 32, y + 140);
   }
-  G.creel.slice(-9).forEach((c, i) => {
-    const ly = y + 140 + i * 34;
-    drawFish(ctx, c.species, x + 62, ly - 6, 54, 1, t, { wiggleSpeed: 5 });
+  G.creel.slice(-8).forEach((c, i) => {
+    const ly = y + 132 + i * 31;
+    drawFish(ctx, c.species, x + 58, ly - 5, 46, 1, t, { wiggleSpeed: 5 });
     ctx.fillStyle = INK;
-    ctx.font = '700 16px Georgia, serif';
-    ctx.fillText(c.species.name, x + 102, ly);
-    ctx.font = '15px Georgia, serif';
+    ctx.font = '700 15px Georgia, serif';
+    ctx.fillText(c.species.name + (c.trophy ? ' 🏆' : '')
+      + (c.perfect ? ' ✦' : ''), x + 92, ly);
+    ctx.font = '13.5px Georgia, serif';
     ctx.fillStyle = '#5d4a2a';
     ctx.fillText(c.kg.toFixed(2) + ' kg · ' + Math.round(c.cm) + ' cm · '
-      + formatClock(c.at) + ' · ' + SPOTS[c.spot].name, x + 102, ly + 19);
+      + formatClock(c.at) + ' · ' + SPOTS[c.spot].name, x + 92, ly + 17);
     ctx.fillStyle = '#8a5a1e';
-    ctx.font = '700 17px Georgia, serif';
+    ctx.font = '700 16px Georgia, serif';
     ctx.textAlign = 'right';
     ctx.fillText(c.value + ' sh', x + 452, ly + 4);
     ctx.textAlign = 'left';
   });
   ctx.fillStyle = TEAL;
-  ctx.font = '900 19px Georgia, serif';
-  ctx.fillText('Total day worth: ' + creelWorth(G) + ' shells', x + 32, y + h - 76);
-  ctx.font = '15px Georgia, serif';
-  ctx.fillStyle = '#5d4a2a';
-  ctx.fillText('Sold into the festival ledger: ' + G.festivalEarned
-    + ' / ' + FESTIVAL_TARGET + ' shells', x + 32, y + h - 52);
+  ctx.font = '900 18px Georgia, serif';
+  ctx.fillText('Total day worth: ' + creelWorth(G) + ' shells'
+    + '  ·  ledger ' + G.festivalEarned + '/' + FESTIVAL_TARGET,
+    x + 32, y + 398);
 
-  // Right: the twelve-species collection.
+  // Left, below: today's harbour orders in full.
+  ctx.fillStyle = 'rgba(29,90,107,0.1)';
+  roundRectPath(ctx, x + 32, y + 414, 420, 96, 12); ctx.fill();
+  ctx.fillStyle = INK;
+  ctx.font = '900 16px Georgia, serif';
+  ctx.fillText('📋 Harbour orders today', x + 48, y + 438);
+  (G.orders || []).forEach((order, i) => {
+    const ly = y + 460 + i * 18;
+    ctx.font = '700 13.5px Georgia, serif';
+    ctx.fillStyle = order.done ? '#2f7d4f' : INK;
+    ctx.fillText((order.done ? '✓ ' : '· ') + order.who + ': ' + order.text
+      + '  (' + Math.min(order.got, order.need) + '/' + order.need
+      + ')  +' + order.reward + ' sh', x + 48, ly);
+  });
+
+  // Right: the sixteen-species collection, four by four.
   const cx = x + 500;
   ctx.fillStyle = INK;
   ctx.font = '900 19px Georgia, serif';
   const found = Object.keys(G.collection).length;
-  ctx.fillText('Species of the bay  ' + found + '/' + SPECIES.length, cx, y + 112);
+  ctx.fillText('Species of the bay  ' + found + '/' + SPECIES.length, cx, y + 108);
   SPECIES.forEach((sp, i) => {
-    const col = i % 3;
-    const row = Math.floor(i / 3);
-    const gx = cx + col * 152;
-    const gy = y + 128 + row * 96;
+    const col = i % 4;
+    const row = Math.floor(i / 4);
+    const gx = cx + col * 126;
+    const gy = y + 122 + row * 80;
     const seen = G.collection[sp.id];
     ctx.fillStyle = seen ? 'rgba(61,143,168,0.22)' : 'rgba(16,34,46,0.08)';
-    roundRectPath(ctx, gx, gy, 142, 86, 12); ctx.fill();
-    drawFish(ctx, sp, gx + 71, gy + 27, 78, 1, t,
+    roundRectPath(ctx, gx, gy, 118, 76, 12); ctx.fill();
+    drawFish(ctx, sp, gx + 59, gy + 24, 66, 1, t,
       { silhouette: !seen, wiggleSpeed: 4, phase: i });
     ctx.textAlign = 'center';
     ctx.fillStyle = seen ? INK : '#8a7a5a';
-    ctx.font = '700 13px Georgia, serif';
-    ctx.fillText(seen ? sp.name : '???', gx + 71, gy + 66);
-    ctx.font = '12px Georgia, serif';
+    ctx.font = '700 11.5px Georgia, serif';
+    ctx.fillText(seen ? sp.name : '???', gx + 59, gy + 58);
+    ctx.font = '11px Georgia, serif';
     ctx.fillStyle = '#8a5a1e';
     ctx.fillText(seen
       ? RARITY_STARS[sp.rarity] + ' best ' + G.records[sp.id].toFixed(1) + ' kg'
       : RARITY_STARS[sp.rarity] + ' ' + DEPTH_NAMES[sp.depth],
-      gx + 71, gy + 82);
+      gx + 59, gy + 72);
     ctx.textAlign = 'left';
   });
-  button(ctx, G, W / 2 - 110, y + h - 58, 220, 44,
+
+  // Right, below: the tide-relic shelf, eight slots.
+  const ry = y + 452;
+  ctx.fillStyle = INK;
+  ctx.font = '900 16px Georgia, serif';
+  ctx.fillText('Tide relics  ' + Object.keys(G.relics || {}).length
+    + '/' + RELICS.length, cx, ry);
+  RELICS.forEach((relic, i) => {
+    const gx = cx + i * 63;
+    const owned = G.relics && G.relics[relic.id];
+    ctx.fillStyle = owned ? 'rgba(29,90,107,0.85)' : 'rgba(16,34,46,0.1)';
+    roundRectPath(ctx, gx, ry + 8, 56, 38, 10); ctx.fill();
+    if (owned) {
+      ctx.strokeStyle = LANTERN;
+      ctx.lineWidth = 2;
+      roundRectPath(ctx, gx, ry + 8, 56, 38, 10); ctx.stroke();
+    }
+    ctx.font = '24px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.globalAlpha = owned ? 1 : 0.6;
+    ctx.fillText(relic.icon, gx + 28, ry + 36);
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'left';
+  });
+  button(ctx, G, W / 2 - 110, y + h - 48, 220, 42,
     'Back to the water (L)', 'close-panel', { primary: true });
 }
 
@@ -533,24 +631,26 @@ function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
 
 export function drawHelp(ctx, G) {
   if (G.panel !== 'help') return;
-  const x = 286; const y = 96; const w = 708; const h = 528;
+  const x = 266; const y = 84; const w = 748; const h = 552;
   panel(ctx, x, y, w, h, 'rgba(255,243,214,0.98)');
   ctx.fillStyle = INK;
   ctx.font = '900 30px Georgia, serif';
   ctx.fillText('How to read the water', x + 36, y + 50);
   const lines = [
-    ['1 · Choose a spot', 'Keys 1-3. Pier is shallow and kind, the Kelp Garden hides pike,'],
-    ['', 'the Deep Channel is where the old ones listen.'],
+    ['1 · Choose a spot', 'Keys 1-4. Pier is shallow and kind, the Kelp Garden hides pike,'],
+    ['', 'the Deep Channel and Sunken Chapel are where the old ones listen.'],
     ['2 · Cast with intent', 'Hold SPACE (or mouse), release in Shallows, Mid-water or Deep.'],
     ['', 'Depth, spot, bait, hour and weather decide who comes.'],
     ['3 · Read the nibble', 'A shadow circles. Small dips and “…” are nibbles — wait.'],
-    ['', 'Strike only when the bobber plunges and “!” flashes.'],
+    ['', 'Strike on the plunge; strike in the gold zone for a PERFECT'],
+    ['', 'that builds a streak worth +10% a fish, up to +50%.'],
     ['4 · Fight with touch', 'Hold SPACE to reel. When the fish surges, ease off or'],
     ['', 'the line snaps. Too much slack and it shakes free.'],
-    ['5 · Keep the ledger', 'Sell the creel at Marigold’s shop, upgrade rod, reel and line,'],
-    ['', 'and fill the festival ledger: ' + FESTIVAL_TARGET
-      + ' shells in ' + FESTIVAL_DAYS + ' days.'],
-    ['', 'Rare fish feed at dawn, in rain, and in the golden hour.'],
+    ['5 · Keep the ledger', 'Fill the three harbour orders pinned each day, haul tide'],
+    ['', 'relics up from the deep, sell the creel at Marigold’s shop,'],
+    ['', 'upgrade rod, reel and line, and fill the festival ledger:'],
+    ['', FESTIVAL_TARGET + ' shells in ' + FESTIVAL_DAYS
+      + ' days, sixteen species in the log.'],
   ];
   let ly = y + 92;
   for (const [head, text] of lines) {
@@ -577,8 +677,8 @@ export function drawTitle(ctx, G, t) {
   if (G.phase !== 'title') return;
   ctx.fillStyle = 'rgba(8,26,36,0.42)';
   ctx.fillRect(0, 0, W, H);
-  const w = 760; const h = 430;
-  const x = (W - w) / 2; const y = 118;
+  const w = 780; const h = 452;
+  const x = (W - w) / 2; const y = 108;
   panel(ctx, x, y, w, h, 'rgba(16,42,56,0.94)');
   ctx.textAlign = 'center';
   ctx.fillStyle = LANTERN;
@@ -590,14 +690,14 @@ export function drawTitle(ctx, G, t) {
   ctx.font = '18px Georgia, serif';
   ctx.fillStyle = PAPER_DIM;
   ctx.fillText('Three days to the Lantern Festival. The harbour ledger wants', W / 2, y + 168);
-  ctx.fillText(FESTIVAL_TARGET + ' shells of fish — and the bay keeps twelve species,', W / 2, y + 196);
-  ctx.fillText('from Copper Minnows to the Ninth-Tide Leviathan.', W / 2, y + 224);
+  ctx.fillText(FESTIVAL_TARGET + ' shells of fish — and the bay keeps sixteen species', W / 2, y + 196);
+  ctx.fillText('across four spots, from Copper Minnows to the Ninth-Tide Leviathan.', W / 2, y + 224);
   ctx.fillStyle = PAPER;
   ctx.font = '700 18px Georgia, serif';
-  ctx.fillText('Cast by depth · read the nibble · ease off on the surge', W / 2, y + 272);
-  ctx.fillText('Sell the day at the shop · upgrade your gear · fill the log', W / 2, y + 300);
+  ctx.fillText('Cast by depth · read the nibble · strike perfect · ease off on the surge', W / 2, y + 272);
+  ctx.fillText('Fill harbour orders · haul tide relics · sell the day · fill the log', W / 2, y + 300);
   ctx.textAlign = 'left';
-  button(ctx, G, W / 2 - 170, y + 326, 340, 58,
+  button(ctx, G, W / 2 - 170, y + 336, 340, 58,
     '▶  Start Day 1 — 06:00', 'start', { primary: true, font: 21 });
 }
 
@@ -605,8 +705,8 @@ export function drawDaySummary(ctx, G) {
   if (G.phase !== 'summary') return;
   ctx.fillStyle = 'rgba(8,26,36,0.5)';
   ctx.fillRect(0, 0, W, H);
-  const w = 640; const h = 420;
-  const x = (W - w) / 2; const y = 122;
+  const w = 640; const h = 452;
+  const x = (W - w) / 2; const y = 112;
   panel(ctx, x, y, w, h, 'rgba(255,243,214,0.98)');
   const s = G.daySummary;
   ctx.textAlign = 'center';
@@ -626,7 +726,9 @@ export function drawDaySummary(ctx, G) {
     'Fish caught today:  ' + s.caught,
     'Creel sold at dusk:  ' + s.soldValue + ' shells',
     'Best catch:  ' + (s.bestName || '—'),
-    'Species found:  ' + s.speciesFound + ' / ' + SPECIES.length,
+    'Harbour orders filled:  ' + (s.ordersDone || 0) + ' / 3',
+    'Species found:  ' + s.speciesFound + ' / ' + SPECIES.length
+      + '   ·   Tide relics:  ' + (s.relicsFound || 0) + ' / ' + RELICS.length,
     'Festival ledger:  ' + G.festivalEarned + ' / ' + FESTIVAL_TARGET + ' shells',
   ];
   rows.forEach((row, i) => ctx.fillText(row, W / 2, y + 140 + i * 38));

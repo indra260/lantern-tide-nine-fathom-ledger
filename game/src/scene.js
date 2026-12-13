@@ -188,6 +188,47 @@ function drawWater(ctx, G, t) {
     }
   }
 
+  // The Sunken Chapel: a drowned bell tower under the fourth spot,
+  // its arched window still lit, bellfish circling the spire.
+  if (G.spot === 3) {
+    ctx.fillStyle = 'rgba(26,36,71,0.72)';
+    ctx.beginPath();
+    ctx.moveTo(806, H);
+    ctx.lineTo(806, SURFACE_Y + 150);
+    ctx.lineTo(838, SURFACE_Y + 96);
+    ctx.lineTo(870, SURFACE_Y + 150);
+    ctx.lineTo(870, H);
+    ctx.closePath(); ctx.fill();
+    ctx.fillRect(758, SURFACE_Y + 196, 160, H);
+    ctx.beginPath();
+    ctx.moveTo(746, SURFACE_Y + 196);
+    ctx.lineTo(838, SURFACE_Y + 140);
+    ctx.lineTo(930, SURFACE_Y + 196);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,217,138,0.85)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(838, SURFACE_Y + 84);
+    ctx.lineTo(838, SURFACE_Y + 112);
+    ctx.moveTo(826, SURFACE_Y + 98);
+    ctx.lineTo(850, SURFACE_Y + 98);
+    ctx.stroke();
+    const glow = 0.55 + Math.sin(t * 1.6) * 0.18;
+    ctx.fillStyle = 'rgba(255,217,138,' + glow.toFixed(3) + ')';
+    ctx.beginPath();
+    ctx.moveTo(822, SURFACE_Y + 238);
+    ctx.lineTo(822, SURFACE_Y + 202);
+    ctx.quadraticCurveTo(838, SURFACE_Y + 184, 854, SURFACE_Y + 202);
+    ctx.lineTo(854, SURFACE_Y + 238);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(255,217,138,0.5)';
+    ctx.beginPath();
+    ctx.arc(838, SURFACE_Y + 128, 11, Math.PI, 0);
+    ctx.lineTo(849, SURFACE_Y + 142);
+    ctx.lineTo(827, SURFACE_Y + 142);
+    ctx.closePath(); ctx.fill();
+  }
+
   // Harbour floor: sand, shells, a half-buried anchor.
   ctx.fillStyle = mixColor('#c9b083', '#5d5a6e', dusk * 0.6);
   ctx.beginPath();
@@ -616,13 +657,27 @@ function drawLineAndBobber(ctx, G, t) {
   const sag = (1 - tension) * Math.min(120, Math.abs(end.x - tip.x) * 0.22);
   const midX = (tip.x + end.x) / 2;
   const midY = Math.max(tip.y, end.y) + sag;
-  ctx.strokeStyle = tension > 0.82 ? '#ff6b57'
-    : tension > 0.6 ? '#ffd98a' : 'rgba(240,248,255,0.9)';
-  ctx.lineWidth = tension > 0.6 ? 2.6 : 1.7;
+  // A soft halo under the line so rod, line and fish read as one
+  // connected story even against a bright dusk sky.
+  ctx.strokeStyle = 'rgba(16,34,46,0.4)';
+  ctx.lineWidth = tension > 0.6 ? 5.4 : 4.2;
   ctx.beginPath();
   ctx.moveTo(tip.x, tip.y);
   ctx.quadraticCurveTo(midX, midY, end.x, end.y);
   ctx.stroke();
+  ctx.strokeStyle = tension > 0.82 ? '#ff6b57'
+    : tension > 0.6 ? '#ffd98a' : 'rgba(240,248,255,0.95)';
+  ctx.lineWidth = tension > 0.6 ? 3.1 : 2.2;
+  ctx.beginPath();
+  ctx.moveTo(tip.x, tip.y);
+  ctx.quadraticCurveTo(midX, midY, end.x, end.y);
+  ctx.stroke();
+  if (G.phase === 'reel' && G.hooked) {
+    ctx.fillStyle = '#ffd98a';
+    ctx.beginPath();
+    ctx.arc(end.x, end.y, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
   if (tension > 0.82) {
     // The line sings: faint vibration ghosts either side.
     ctx.strokeStyle = 'rgba(255,107,87,0.35)';

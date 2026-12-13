@@ -1,9 +1,11 @@
 // game.js — the state of the bay and every rule that moves it.
-// Cast, wait, read the nibble, strike, fight the surge, land the fish,
-// sell the day. Rendering lives elsewhere; this file only decides.
+// Cast, wait, read the nibble, strike true, fight the surge, land the
+// fish, fill the harbour orders, sell the day. Rendering lives
+// elsewhere; this file only decides.
 
-import { SPECIES, SPOTS, BAITS, GEAR, WEATHERS, DAY_START, DAY_END,
-  FESTIVAL_TARGET, FESTIVAL_DAYS, speciesById, weatherById } from './species-data.js';
+import { SPECIES, SPOTS, BAITS, GEAR, WEATHERS, RELICS, DAY_START, DAY_END,
+  FESTIVAL_TARGET, FESTIVAL_DAYS, speciesById, weatherById,
+  ordersForDay } from './species-data.js';
 import { SURFACE_Y } from './scene.js';
 import { sfx } from './sound.js';
 
@@ -68,6 +70,16 @@ export function newGame(seed) {
     buttons: [],
     mouse: { x: 0, y: 0 },
     gullAt: 6,
+    // Harbour orders, tide relics and the perfect-strike streak: the
+    // meta layer that turns a good day into a planned one.
+    orders: ordersForDay(1).map((o) => ({ ...o, got: 0, done: false })),
+    ordersDoneTotal: 0,
+    relics: {}, // relic id -> times hauled up
+    relicShelf: [],
+    streak: 0, // consecutive perfect strikes landed
+    bestStreak: 0,
+    perfects: 0,
+    trophies: 0,
   };
   seedAmbient(G);
   return G;
@@ -76,7 +88,7 @@ export function newGame(seed) {
 function seedAmbient(G) {
   G.ambient = [];
   for (let i = 0; i < 11; i++) {
-    const sp = SPECIES[Math.floor(G.rng() * 9)];
+    const sp = SPECIES[Math.floor(G.rng() * 12)];
     G.ambient.push({
       species: sp,
       x: 430 + G.rng() * 800,
@@ -139,6 +151,7 @@ export function startDay(G, day) {
   G.day = day;
   G.minutes = DAY_START;
   G.caughtToday = 0;
+  G.orders = ordersForDay(day).map((o) => ({ ...o, got: 0, done: false }));
   const roll = G.rng();
   G.weather = roll < 0.42 ? 'clear' : roll < 0.68 ? 'breeze'
     : roll < 0.88 ? 'rain' : 'golden';
@@ -174,6 +187,8 @@ function endDay(G) {
     soldValue,
     bestName: best ? best.species.name + ' (' + best.value + ' shells)' : null,
     speciesFound: Object.keys(G.collection).length,
+    ordersDone: G.orders.filter((o) => o.done).length,
+    relicsFound: Object.keys(G.relics).length,
     final,
     won: G.festivalEarned >= FESTIVAL_TARGET,
   };
@@ -230,8 +245,58 @@ function rollCatch(G, sp) {
   const sizeRoll = Math.pow(G.rng(), 1.35);
   const kg = sp.kg[0] + (sp.kg[1] - sp.kg[0]) * sizeRoll;
   const cm = sp.cm[0] + (sp.cm[1] - sp.cm[0]) * sizeRoll;
-  const value = Math.max(2, Math.round(sp.price * (0.55 + sizeRoll * 1.15)));
-  return { species: sp, kg, cm, value, sizeRoll };
+  const trophy = sizeRoll > 0.85;
+  const value = Math.max(2, Math.round(
+    sp.price * (0.55 + sizeRoll * 1.15) * (trophy ? 1.25 : 1)));
+  return { species: sp, kg, cm, value, sizeRoll, trophy };
+}
+
+// Does this catch count toward an order? One place decides, so the
+// HUD progress and the payout can never disagree.
+export function orderMatches(order, entry) {
+  const sp = entry.species;
+  if (order.kind === 'species') return sp.id === order.target;
+  if (order.kind === 'species-spot') {
+    return sp.id === order.target && entry.spot === order.spot;
+  }
+  if (order.kind === 'spot') return entry.spot === order.target;
+  if (order.kind === 'depth') return sp.depth === order.target;
+  if (order.kind === 'rarity') return sp.rarity >= order.target;
+  if (order.kind === 'trophy') return !!entry.trophy;
+  return false;
+}
+
+// Credit a landed catch to today's orders; a filled order pays shells
+// into both purse and festival ledger at once. Returns filled orders.
+function creditOrders(G, entry) {
+  const filled = [];
+  for (const order of G.orders) {
+    if (order.done || !orderMatches(order, entry)) continue;
+    order.got += 1;
+    if (order.got >= order.need) {
+      order.done = true;
+      G.ordersDoneTotal += 1;
+      G.shells += order.reward;
+      G.festivalEarned += order.reward;
+      filled.push(order);
+    }
+  }
+  return filled;
+}
+
+// Deep water gives back more than fish: a deep catch may haul a tide
+// relic up on the same line (18%, rarer in mid-water, never shallow).
+function rollRelic(G, sp) {
+  const chance = sp.depth === 2 ? 0.18 : sp.depth === 1 ? 0.05 : 0;
+  if (G.rng() >= chance) return null;
+  const fresh = RELICS.filter((r) => !G.relics[r.id]);
+  const pool = fresh.length && G.rng() < 0.8 ? fresh : RELICS;
+  const relic = pool[Math.floor(G.rng() * pool.length)];
+  G.relics[relic.id] = (G.relics[relic.id] || 0) + 1;
+  G.relicShelf.push(relic);
+  G.shells += relic.value;
+  G.festivalEarned += relic.value;
+  return relic;
 }
 
 export function beginCharge(G) {
@@ -291,10 +356,11 @@ function landBobber(G) {
 
 export function strike(G) {
   if (G.phase === 'waiting') {
-    // Struck at a nibble: the shadow bolts, the bait is gone.
+    // Struck at a nibble: the shadow bolts, the bait and streak are gone.
     G.phase = 'idle';
     G.bobber.active = false;
     G.shadow = null;
+    G.streak = 0;
     G.prompt = 'Too soon — that was only a nibble. Cast again.';
     toast(G, 'Spooked it! Wait for the plunge and the “!”.');
     sfx.escape();
@@ -303,10 +369,16 @@ export function strike(G) {
   }
   if (G.phase !== 'bite' || !G.shadow) return;
   const sp = G.shadow.species;
+  // Strike quality: the first 35% of the window is a PERFECT strike.
+  // Perfects build a streak that fattens every landed fish (+10% each,
+  // capped +50%); a merely good strike keeps the streak, a miss ends it.
+  const fracLeft = G.biteWindowMax > 0 ? G.biteWindow / G.biteWindowMax : 0;
+  const perfect = fracLeft > 0.65;
   const startDist = Math.max(6, (G.bobber.x - 400) / 42);
   G.hooked = {
     species: sp,
     catch: G.shadow.catch,
+    perfect,
     x: G.bobber.x,
     y: SURFACE_Y + 66 + sp.depth * 70,
     size: 84 + sp.rarity * 34 + G.shadow.catch.sizeRoll * 46,
@@ -320,10 +392,11 @@ export function strike(G) {
   };
   G.shadow = null;
   G.phase = 'reel';
-  G.tension = 0.34;
+  G.tension = perfect ? 0.24 : 0.34;
   G.slack = 0;
   G.surging = false;
   G.prompt = '';
+  if (perfect) toast(G, '✦ PERFECT STRIKE! Land it to grow the streak.');
   sfx.hookSet();
   sfx.splash(true);
   splashParticles(G, G.bobber.x, SURFACE_Y, 26, 1.1);
@@ -334,20 +407,34 @@ export function strike(G) {
 function landCatch(G) {
   const c = G.hooked.catch;
   const sp = c.species;
+  const perfect = !!G.hooked.perfect;
+  if (perfect) {
+    G.streak += 1;
+    G.perfects += 1;
+    G.bestStreak = Math.max(G.bestStreak, G.streak);
+  }
+  const streakBonus = Math.round(c.value
+    * Math.min(0.5, G.streak * 0.1));
   const isNew = !G.collection[sp.id];
   const isRecord = !G.records[sp.id] || c.kg > G.records[sp.id];
   G.collection[sp.id] = (G.collection[sp.id] || 0) + 1;
   if (isRecord) G.records[sp.id] = c.kg;
-  const entry = { species: sp, kg: c.kg, cm: c.cm, value: c.value,
-    at: G.minutes, spot: G.spot };
+  if (c.trophy) G.trophies += 1;
+  const entry = { species: sp, kg: c.kg, cm: c.cm,
+    value: c.value + streakBonus, baseValue: c.value, streakBonus,
+    trophy: !!c.trophy, perfect, at: G.minutes, spot: G.spot };
   G.creel.push(entry);
   G.caughtToday += 1;
-  G.lastCatch = { ...entry, isNew, isRecord };
+  const filled = creditOrders(G, entry);
+  const relic = rollRelic(G, sp);
+  G.lastCatch = { ...entry, isNew, isRecord, filled, relic,
+    streak: G.streak };
   G.catchCardT = 0;
   G.phase = 'caught';
   G.bobber.active = false;
   G.shake = Math.max(G.shake, 4 + sp.rarity * 1.6);
   sfx.catchFanfare(sp.rarity);
+  if (filled.length || relic) sfx.coin();
   splashParticles(G, 430, SURFACE_Y, 34, 1.3);
   addRipple(G, 430, true);
   advanceClock(G, 14);
@@ -359,6 +446,7 @@ function loseFish(G, reason) {
   G.phase = 'idle';
   G.bobber.active = false;
   G.surging = false;
+  G.streak = 0;
   if (reason === 'snap') {
     G.prompt = 'The line snapped! Ease off during surges.';
     toast(G, '💥 Line snapped — the ' + name + ' keeps your hook.');
@@ -428,7 +516,7 @@ export function cycleBait(G) {
 }
 
 export function setSpot(G, index) {
-  if (index === G.spot) return;
+  if (index === G.spot || !SPOTS[index]) return;
   if (['waiting', 'bite', 'reel', 'casting'].includes(G.phase)) {
     toast(G, 'Finish this cast before moving spots.');
     return;
@@ -526,6 +614,7 @@ export function update(G, dt, t) {
       G.phase = 'idle';
       G.bobber.active = false;
       G.shadow = null;
+      G.streak = 0;
       G.prompt = 'It spat the bait. The shadow melts away…';
       toast(G, 'Too slow — strike the instant it plunges.');
       sfx.escape();
@@ -563,7 +652,7 @@ function updateReel(G, dt, t) {
     G.tension += strain * dt;
     G.slack = Math.max(0, G.slack - dt * 2.2);
     h.stamina -= dt * 0.16;
-    if (Math.random() < dt * 14) sfx.reelClick();
+    if (G.rng() < dt * 14) sfx.reelClick();
   } else {
     G.tension -= dt * (G.surging ? 0.34 : 0.5);
     G.slack += dt * 0.42 * bonus.slackRate * (G.surging ? 0.4 : 1);
@@ -580,7 +669,7 @@ function updateReel(G, dt, t) {
     + Math.sin(t * 7) * 7;
   h.dir = G.surging ? 1 : -1;
   h.rotate = G.surging ? 0.24 : leap > 0.4 ? -0.42 : -0.1;
-  if (leap > 0.92 && Math.random() < dt * 8) {
+  if (leap > 0.92 && G.rng() < dt * 8) {
     splashParticles(G, h.x, SURFACE_Y, 10, 0.8);
     addRipple(G, h.x, false);
   }
